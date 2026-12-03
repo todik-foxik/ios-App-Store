@@ -1,0 +1,47 @@
+name: IPA Runner APK
+on:
+  push:
+    paths: ['ipa-runner.zip', 'ipa-runner/**', '.github/workflows/ipa-runner.yml']
+  workflow_dispatch:
+
+jobs:
+  ipa-runner-apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Распаковать проект (если загружен ipa-runner.zip)
+        run: |
+          if [ -f ipa-runner.zip ]; then rm -rf ipa-runner && unzip -q -o ipa-runner.zip; fi
+          test -d ipa-runner/core || { echo "::error::Нет ipa-runner/core — загрузите ipa-runner.zip в корень репозитория"; exit 1; }
+
+      - name: Тесты Rust-ядра на хосте (парсеры, загрузчик, seccomp-фильтр)
+        working-directory: ipa-runner/core
+        run: cargo test --release
+
+      - name: Сборка Rust-ядра под arm64 Android
+        working-directory: ipa-runner
+        run: |
+          rustup target add aarch64-linux-android
+          TC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TC/aarch64-linux-android26-clang"
+          export CC_aarch64_linux_android="$TC/aarch64-linux-android26-clang"
+          export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+          (cd core && cargo build --release --target aarch64-linux-android)
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp core/target/aarch64-linux-android/release/libipacore.so app/src/main/jniLibs/arm64-v8a/
+
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+
+      - name: Сборка APK
+        working-directory: ipa-runner
+        run: gradle :app:assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IpaRunner-debug-apk
+          path: ipa-runner/app/build/outputs/apk/debug/*.apk
