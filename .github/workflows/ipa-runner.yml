@@ -4,6 +4,9 @@ on:
     paths: ['ipa-runner.zip', 'ipa-runner/**', '.github/workflows/ipa-runner.yml']
   workflow_dispatch:
 
+permissions:
+  contents: write   # нужно, чтобы создавать релиз
+
 jobs:
   ipa-runner-apk:
     runs-on: ubuntu-24.04
@@ -45,3 +48,13 @@ jobs:
         with:
           name: IpaRunner-debug-apk
           path: ipa-runner/app/build/outputs/apk/debug/*.apk
+
+      - name: Выложить APK в Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp ipa-runner/app/build/outputs/apk/debug/app-debug.apk IpaRunner.apk
+          gh release create "ipa-runner-${{ github.run_number }}" IpaRunner.apk \
+            --target "${{ github.sha }}" \
+            --title "IPA Runner #${{ github.run_number }}" \
+            --notes "Debug-сборка (arm64). Чтение .ipa, анализ Info.plist/Mach-O, запуск arm64 консольных Mach-O в песочнице."
